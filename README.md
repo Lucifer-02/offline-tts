@@ -1,86 +1,119 @@
 # offline-tts
 
-Offline text-to-speech for Linux, as a command and a Python library, using the on-device voices
-Google ships for Android and Chrome (30+ languages). Unofficial: not affiliated with or endorsed by
-Google. The engine and voices are not part of this package; they are downloaded from Google on first
-use and remain Google's proprietary software.
+Offline text-to-speech for Linux, as a command and a Python library. It uses the on-device voices
+Google ships for Android and Chrome: 30 languages, no API key, and no network once a voice
+is downloaded.
+
+> **Unofficial.** Not affiliated with or endorsed by Google. The engine and voices are not part of
+> this package: they are downloaded from Google on first use and remain Google's proprietary software.
+
+## Install
+
+Requires Linux and Python 3.12 or newer. The engine runs on Node.js 18.3 or newer, which the `node`
+extra can install for you.
 
 ```sh
-pip install 'offline-tts[node]'
-offline-tts -l en-us -o hello.wav "Hello"
+pip install 'offline-tts[node]'    # includes Node.js
+pip install offline-tts            # if you already have Node.js
+uv tool install offline-tts        # if you only want the command
 ```
 
----
-
-Chuyển văn bản thành file WAV offline trên Linux bằng giọng on-device của Google (cùng bộ giọng với
-Android). Package chạy engine WASM `WasmTtsEngine` của Chrome bằng Node.js, không cần Android hay mở
-Chrome. Đây là dự án không chính thức, không liên kết với Google.
-
-## Cài đặt
-
-Cần Python >= 3.12 và Node.js >= 18.3.
+## Quick start
 
 ```sh
-pip install offline-tts            # máy đã có Node.js
-pip install 'offline-tts[node]'    # cài kèm Node.js
-uv tool install offline-tts        # chỉ cần lệnh offline-tts
+offline-tts -l en-us -o hello.wav "Hello, world"
 ```
 
-Lần chạy đầu tải engine và giọng (có kiểm tra SHA-256) vào `~/.local/share/offline-tts`,
-sau đó không cần mạng. Đổi vị trí bằng biến `OFFLINE_TTS_HOME`.
+The first run downloads the engine (25 MB) and the voice (about 10 to 60 MB per language) to
+`~/.local/share/offline-tts` and verifies their SHA-256 checksums. After that it works offline.
 
-## Dòng lệnh
+## Command line
 
 ```sh
-offline-tts -o out.wav "Xin chào"            # ghi file WAV
-offline-tts -s vid -r 1.2 -o out.wav < a.txt # giọng khác, nhanh hơn, ghi WAV
-offline-tts -l en-us -o en.wav "Hello"       # ngôn ngữ khác (tải giọng lần đầu)
-offline-tts --list                           # danh sách ngôn ngữ và giọng
-offline-tts "Xin chào" | mpv -               # không có -o: xuất WAV ra stdout cho trình phát
-offline-tts --update-engine                  # cập nhật engine và các giọng đã cài
+offline-tts -l en-us -o out.wav "Hello"                # write a WAV file
+offline-tts -l en-us -s iol -r 1.2 -o out.wav < a.txt  # another speaker, faster, text from stdin
+offline-tts -l en-us "Hello" | mpv -                   # without -o, the WAV goes to stdout
+offline-tts --list                                     # languages and speakers
+offline-tts -l ja --install                            # download a voice for later
+offline-tts --update-engine                            # update the engine and installed voices
 ```
 
-## Thư viện Python
+| Option | Meaning | Default |
+|---|---|---|
+| `-l`, `--lang` | language, such as `en-us`, `vi`, `ja` | `vi` |
+| `-s`, `--speaker` | speaker id from `--list` | the first one |
+| `-r`, `--rate` | speed, 0.1 to 10 | `1` |
+| `-p`, `--pitch` | pitch, 0 to 2 | `1` |
+| `-o`, `--output` | WAV file to write, or `-` for stdout | `-` |
+| `--basic` | use the lighter vocoder instead of the "Natural" one | off |
+
+The default language is Vietnamese, so pass `-l` for any other language.
+
+## Python
 
 ```python
 from offline_tts import TTS, TTSError
 
-tts = TTS(lang="vi", speaker="vid", rate=1.1)
-tts.load()                                  # tải và nạp giọng trước (không bắt buộc)
+tts = TTS(lang="en-us", speaker="iol", rate=1.1)
+tts.load()                                 # optional: download and load the voice up front
 
-tts.save("Xin chào", "out.wav")
-wav = tts.synthesize("Xin chào")            # nội dung file WAV, dạng bytes
-tts.save("Hello", "en.wav", lang="en-us")   # ghi đè tùy chọn cho một lần gọi
-for pcm in tts.stream("Văn bản dài..."):    # PCM thô s16le 24 kHz mono, nhận ngay khi có
+tts.save("Hello", "out.wav")
+wav = tts.synthesize("Hello")              # the contents of a WAV file, as bytes
+tts.save("Xin chào", "vi.wav", lang="vi")  # override options for one call
+for pcm in tts.stream("A long text..."):   # raw 16-bit little-endian mono PCM at 24 kHz
     ...
 
-for voice in tts.voices("vi"):              # Voice(lang, speaker, gender, natural)
+for voice in tts.voices("en-us"):          # Voice(lang, speaker, gender, natural)
     print(voice.speaker, voice.gender)
 
-tts.close()                                 # hoặc dùng `with TTS() as tts:`
+tts.close()                                # or use `with TTS(...) as tts:`
 ```
 
-- Lần gọi đầu nạp engine mất vài giây, các lần sau có tiếng sau khoảng 0,2 giây. Hãy giữ lại đối
-  tượng `TTS` thay vì tạo mới cho mỗi câu.
-- Mọi lỗi khi tạo giọng nói đều là `TTSError`.
-- Nhiều luồng dùng chung một đối tượng được: các yêu cầu lần lượt chờ nhau. Muốn chạy song song thì
-  tạo nhiều đối tượng, mỗi cái tốn khoảng 400 MB RAM.
-- Hủy giữa chừng: gọi `close()` từ luồng khác, hoặc ngừng lặp `stream()`. Lần gọi sau sẽ nạp lại engine.
-- Tiến trình tải được ghi vào logger `offline_tts` (mức INFO).
+- **Reuse the `TTS` object.** The first request takes a few seconds to load the engine; later ones
+  start producing audio in about 0.2 seconds.
+- **Errors:** any failure to produce speech raises `TTSError`.
+- **Threads** can share one object; requests run one at a time. To synthesize in parallel, create
+  several objects, each using about 400 MB of memory.
+- **Cancelling:** call `close()` from another thread, or stop iterating over `stream()`. The next
+  request loads the engine again.
+- **Logging:** download progress goes to the `offline_tts` logger at INFO level.
 
-## Dùng từ ngôn ngữ khác
+## Other languages and tools
 
-Gọi lệnh, truyền văn bản qua stdin và đọc WAV từ stdout. Lỗi in ra stderr với mã thoát 1. Mỗi lần
-gọi mất vài giây để nạp engine.
+Run the command, send the text on stdin and read the WAV from stdout. Errors go to stderr with exit
+code 1. Each run takes a few seconds to load the engine.
 
 ```sh
-echo "Xin chào" | offline-tts -l vi > out.wav
+echo "Hello" | offline-tts -l en-us > out.wav
 ```
 
-## Ghi chú
+## Environment variables
 
-- `--update-engine` giữ bản cũ ở `engine.prev/` trong thư mục dữ liệu; file giọng cũ không tự xóa.
-- `OFFLINE_TTS_DEBUG=1` in log của engine. `OFFLINE_TTS_NODE` chỉ định file chạy Node.js.
-- Chạy test: `uv run pytest`.
-- Mã nguồn của package theo giấy phép MIT. Engine và giọng là phần mềm độc quyền của Google, không nằm
-  trong package và không thuộc giấy phép này; bạn tự chịu trách nhiệm tuân thủ điều khoản của Google.
+| Variable | Meaning |
+|---|---|
+| `OFFLINE_TTS_HOME` | where the engine and voices are stored |
+| `OFFLINE_TTS_NODE` | path of the Node.js executable to use |
+| `OFFLINE_TTS_DEBUG` | set to `1` to show the engine's log |
+
+`--update-engine` keeps the replaced engine in `engine.prev/` in the data directory and does not
+delete old voice files.
+
+## How it works
+
+Chrome ships Google's on-device speech engine as a WebAssembly component, `WasmTtsEngine`, and loads
+the same kind of voice packages as Android. This package runs that component under Node.js, so it
+needs neither Android nor a browser. Google may change the component or its download servers at any
+time, which could break new installs until this package is updated.
+
+## Development
+
+```sh
+git clone https://github.com/Lucifer-02/offline-tts
+cd offline-tts
+uv run pytest    # uses the real engine and downloads voices on the first run
+```
+
+## License
+
+The code of this package is under the [MIT license](https://github.com/Lucifer-02/offline-tts/blob/main/LICENSE). The engine and voices are
+not covered by it; you are responsible for complying with Google's terms.

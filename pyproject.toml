@@ -1,6 +1,6 @@
 [project]
 name = "offline-tts"
-version = "0.2.0"
+version = "0.2.1"
 description = "Offline text-to-speech on Linux with Google's on-device voices (unofficial)"
 readme = "README.md"
 license = "MIT"
@@ -23,6 +23,10 @@ classifiers = [
 ]
 requires-python = ">=3.12"
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/Lucifer-02/offline-tts"
+Issues = "https://github.com/Lucifer-02/offline-tts/issues"
 
 [project.optional-dependencies]
 # For machines without a system Node.js
