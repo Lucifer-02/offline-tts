@@ -1,0 +1,5 @@
+engine/
+engine.prev/
+*.part
+voices/
+*.wav
