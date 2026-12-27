@@ -3,11 +3,14 @@
 import io
 import subprocess
 import sys
+import threading
+import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from offline_tts import SAMPLE_RATE, TTS, TTSError
+from offline_tts import SAMPLE_RATE, TTS, TTSError, Voice
 
 
 @pytest.fixture(scope="module")
@@ -67,7 +70,7 @@ def test_abandoned_stream_does_not_corrupt_the_next_request(tts):
     expected = tts.synthesize("Xin chào")
     stream = tts.stream("Đây là một câu khá dài để kiểm tra việc dừng giữa chừng. " * 4)
     next(stream)
-    with pytest.raises(TTSError, match="busy"):
+    with pytest.raises(TTSError, match="current stream"):
         tts.synthesize("Xin chào")
     stream.close()
     assert tts.synthesize("Xin chào") == expected
@@ -81,8 +84,40 @@ def test_recovers_after_the_engine_dies(tts):
 
 
 def test_voices(tts):
-    ids = {v["id"] for v in tts.voices()}
-    assert {"vi-vn-x-multi", "vi-vn-x-multi-seanet"} <= ids
+    assert Voice("vi-vn", "vid", "male", True) in tts.voices("vi")
+    assert {v.lang for v in tts.voices("vi")} == {"vi-vn"}
+    assert len(tts.voices()) > 100
+
+
+def test_threads_share_an_instance(tts):
+    expected = tts.synthesize("Xin chào")
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(tts.synthesize, ["Xin chào"] * 8)) == [expected] * 8
+
+
+def test_close_from_another_thread_cancels(tts):
+    tts.load()
+    timer = threading.Timer(0.5, tts.close)
+    timer.start()
+    started = time.monotonic()
+    with pytest.raises(TTSError, match="stopped"):
+        tts.synthesize("Đây là một câu khá dài để kiểm tra việc hủy yêu cầu. " * 100)
+    assert time.monotonic() - started < 5
+    assert tts.synthesize("Xin chào")
+
+
+def test_load_makes_the_first_request_fast():
+    with TTS() as t:
+        t.load()
+        started = time.monotonic()
+        next(t.stream("Xin chào"))
+        assert time.monotonic() - started < 1.5
+
+
+def test_missing_node(monkeypatch):
+    monkeypatch.setenv("OFFLINE_TTS_NODE", "/nonexistent/node")
+    with pytest.raises(TTSError, match="cannot run Node.js"):
+        TTS().synthesize("Xin chào")
 
 
 def test_cli(tmp_path):

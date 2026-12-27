@@ -7,6 +7,7 @@
         wav_bytes = tts.synthesize("Xin chào")
 """
 
-from ._client import SAMPLE_RATE, TTS, TTSError
+from ._client import SAMPLE_RATE, TTS, Options, Voice
+from ._node import TTSError
 
-__all__ = ["SAMPLE_RATE", "TTS", "TTSError"]
+__all__ = ["SAMPLE_RATE", "TTS", "Options", "TTSError", "Voice"]

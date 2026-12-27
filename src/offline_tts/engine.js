@@ -357,11 +357,18 @@ class Session {
   async speak({ text, rate = 1, pitch = 1, ...voiceOptions }) {
     rate = checkRange('rate', rate, 0.1, 10);
     pitch = checkRange('pitch', pitch, 0, 2);
-    const { voice, speaker, files } = await this.prepare(voiceOptions);
-    const chunks = splitText(text, voice.id.split('-')[0]);
+    const prepared = await this.prepare(voiceOptions);
+    const chunks = splitText(text, prepared.voice.id.split('-')[0]);
     if (!chunks.length) throw new UserError('No text to speak');
     if (process.env.OFFLINE_TTS_DEBUG) console.error(chunks);
+    await this.load(prepared);
+    const { engine } = this;
+    const { speaker } = prepared;
+    return (function* () { for (const c of chunks) yield* engine.speak(c, { speaker, rate, pitch }); })();
+  }
 
+  // Makes a prepared voice the engine's current one.
+  async load({ voice, files }) {
     this.engine ??= await Engine.load();
     for (const [id, file] of files) {
       if (this.installed.has(id)) continue;
@@ -373,8 +380,6 @@ class Session {
       this.engine.init(voice.fileId);
       this.current = voice.fileId;
     }
-    const engine = this.engine;
-    return (function* () { for (const c of chunks) yield* engine.speak(c, { speaker, rate, pitch }); })();
   }
 }
 
@@ -440,6 +445,7 @@ async function serve() {
         session = new Session();
       }
       if (op === 'voices') await send('J', JSON.stringify(session.voices));
+      else if (op === 'load') await session.load(await session.prepare(request));
       else for (const pcm of await session.speak(request)) await send('A', pcm);
       await send('E');
     } catch (e) {
