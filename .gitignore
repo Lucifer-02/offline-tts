@@ -3,3 +3,11 @@ engine.prev/
 *.part
 voices/
 *.wav
+
+# Python
+.venv/
+__pycache__/
+*.py[oc]
+build/
+dist/
+*.egg-info
