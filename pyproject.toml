@@ -1,10 +1,25 @@
 [project]
 name = "offline-tts"
 version = "0.2.0"
-description = "Offline text-to-speech on Linux with Google's on-device voices"
+description = "Offline text-to-speech on Linux with Google's on-device voices (unofficial)"
 readme = "README.md"
-authors = [
-    { name = "Lucifer-02", email = "lucifer.02.nice@gmail.com" }
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Lucifer-02" }]
+keywords = ["tts", "text-to-speech", "speech-synthesis", "offline", "vietnamese"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Natural Language :: Vietnamese",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: JavaScript",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Typing :: Typed",
 ]
 requires-python = ">=3.12"
 dependencies = []

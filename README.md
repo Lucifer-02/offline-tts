@@ -1,21 +1,30 @@
 # offline-tts
 
-Chuyển văn bản thành file WAV offline trên Linux bằng giọng on-device của Google (cùng bộ giọng với Android).
-Package chạy engine WASM `WasmTtsEngine` của Chrome bằng Node.js, không cần Android hay mở Chrome.
+Offline text-to-speech for Linux, as a command and a Python library, using the on-device voices
+Google ships for Android and Chrome (30+ languages). Unofficial: not affiliated with or endorsed by
+Google. The engine and voices are not part of this package; they are downloaded from Google on first
+use and remain Google's proprietary software.
+
+```sh
+pip install 'offline-tts[node]'
+offline-tts -l en-us -o hello.wav "Hello"
+```
+
+---
+
+Chuyển văn bản thành file WAV offline trên Linux bằng giọng on-device của Google (cùng bộ giọng với
+Android). Package chạy engine WASM `WasmTtsEngine` của Chrome bằng Node.js, không cần Android hay mở
+Chrome. Đây là dự án không chính thức, không liên kết với Google.
 
 ## Cài đặt
 
 Cần Python >= 3.12 và Node.js >= 18.3.
 
 ```sh
-# Làm thư viện cho một dự án khác (chạy trong dự án đó)
-uv add --editable /data/IMPORTANT/lab/offline-tts
-
-# Làm lệnh offline-tts dùng ở mọi nơi
-uv tool install /data/IMPORTANT/lab/offline-tts
+pip install offline-tts            # máy đã có Node.js
+pip install 'offline-tts[node]'    # cài kèm Node.js
+uv tool install offline-tts        # chỉ cần lệnh offline-tts
 ```
-
-Máy không có sẵn Node.js: thêm `[node]` vào sau đường dẫn (đặt trong dấu nháy).
 
 Lần chạy đầu tải engine và giọng (có kiểm tra SHA-256) vào `~/.local/share/offline-tts`,
 sau đó không cần mạng. Đổi vị trí bằng biến `OFFLINE_TTS_HOME`.
@@ -73,5 +82,5 @@ echo "Xin chào" | offline-tts -l vi > out.wav
 - `--update-engine` giữ bản cũ ở `engine.prev/` trong thư mục dữ liệu; file giọng cũ không tự xóa.
 - `OFFLINE_TTS_DEBUG=1` in log của engine. `OFFLINE_TTS_NODE` chỉ định file chạy Node.js.
 - Chạy test: `uv run pytest`.
-- Engine và giọng là phần mềm độc quyền của Google: chỉ dùng cá nhân, không phân phối lại.
-  Chúng không nằm trong package.
+- Mã nguồn của package theo giấy phép MIT. Engine và giọng là phần mềm độc quyền của Google, không nằm
+  trong package và không thuộc giấy phép này; bạn tự chịu trách nhiệm tuân thủ điều khoản của Google.

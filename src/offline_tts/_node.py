@@ -19,7 +19,7 @@ def node_command() -> list[str]:
     if not node:
         raise TTSError(
             "Node.js 18.3 or newer is required: install it from your distribution, "
-            "or install this package with the 'node' extra"
+            "or run: pip install 'offline-tts[node]'"
         )
     return [node, str(SCRIPT)]
 
