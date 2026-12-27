@@ -1,6 +1,6 @@
 [project]
 name = "offline-tts"
-version = "0.2.1"
+version = "0.2.2"
 description = "Offline text-to-speech on Linux with Google's on-device voices (unofficial)"
 readme = "README.md"
 license = "MIT"

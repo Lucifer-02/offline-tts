@@ -21,7 +21,7 @@ uv tool install offline-tts        # if you only want the command
 ## Quick start
 
 ```sh
-offline-tts -l en-us -o hello.wav "Hello, world"
+offline-tts -o hello.wav "Hello, world"
 ```
 
 The first run downloads the engine (25 MB) and the voice (about 10 to 60 MB per language) to
@@ -30,9 +30,10 @@ The first run downloads the engine (25 MB) and the voice (about 10 to 60 MB per 
 ## Command line
 
 ```sh
-offline-tts -l en-us -o out.wav "Hello"                # write a WAV file
-offline-tts -l en-us -s iol -r 1.2 -o out.wav < a.txt  # another speaker, faster, text from stdin
-offline-tts -l en-us "Hello" | mpv -                   # without -o, the WAV goes to stdout
+offline-tts -o out.wav "Hello"                         # write a WAV file
+offline-tts -s iol -r 1.2 -o out.wav < a.txt           # another speaker, faster, text from stdin
+offline-tts -l vi -o out.wav "Xin chào"                # another language
+offline-tts "Hello" | mpv -                            # without -o, the WAV goes to stdout
 offline-tts --list                                     # languages and speakers
 offline-tts -l ja --install                            # download a voice for later
 offline-tts --update-engine                            # update the engine and installed voices
@@ -40,14 +41,12 @@ offline-tts --update-engine                            # update the engine and i
 
 | Option | Meaning | Default |
 |---|---|---|
-| `-l`, `--lang` | language, such as `en-us`, `vi`, `ja` | `vi` |
+| `-l`, `--lang` | language, such as `en-us`, `vi`, `ja` | `en-us` |
 | `-s`, `--speaker` | speaker id from `--list` | the first one |
 | `-r`, `--rate` | speed, 0.1 to 10 | `1` |
 | `-p`, `--pitch` | pitch, 0 to 2 | `1` |
 | `-o`, `--output` | WAV file to write, or `-` for stdout | `-` |
 | `--basic` | use the lighter vocoder instead of the "Natural" one | off |
-
-The default language is Vietnamese, so pass `-l` for any other language.
 
 ## Python
 
@@ -84,7 +83,7 @@ Run the command, send the text on stdin and read the WAV from stdout. Errors go 
 code 1. Each run takes a few seconds to load the engine.
 
 ```sh
-echo "Hello" | offline-tts -l en-us > out.wav
+echo "Hello" | offline-tts > out.wav
 ```
 
 ## Environment variables

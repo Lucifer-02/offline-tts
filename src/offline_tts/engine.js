@@ -21,7 +21,7 @@ const SAMPLE_RATE = 24000;
 
 const USAGE = `Usage: offline-tts [options] [text...]   (reads stdin if no text is given)
 
-  -l, --lang LANG       language, e.g. vi, en-us, ja        (default: vi)
+  -l, --lang LANG       language, e.g. en-us, vi, ja        (default: en-us)
   -s, --speaker ID      speaker id, see --list              (default: first one)
   -r, --rate N          speed, 0.1-10                       (default: 1)
   -p, --pitch N         pitch, 0-2                          (default: 1)
@@ -339,7 +339,7 @@ class Session {
   constructor() { this.voices = readJson(path.join(ENGINE_DIR, 'voices.json')); }
 
   // Validates the request and makes sure the voice files are on disk.
-  async prepare({ lang = 'vi', speaker, basic = false }) {
+  async prepare({ lang = 'en-us', speaker, basic = false }) {
     const voice = pickVoice(this.voices, lang, basic);
     const ids = voice.speakers.map(s => s.speaker);
     if (speaker && !ids.includes(speaker)) {
@@ -463,7 +463,7 @@ async function main() {
     parsed = parseArgs({
       allowPositionals: true,
       options: {
-        lang: { type: 'string', short: 'l', default: 'vi' },
+        lang: { type: 'string', short: 'l', default: 'en-us' },
         speaker: { type: 'string', short: 's' },
         rate: { type: 'string', short: 'r', default: '1' },
         pitch: { type: 'string', short: 'p', default: '1' },

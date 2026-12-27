@@ -51,9 +51,9 @@ class TTS:
     "offline_tts" logger.
 
     The options given here are defaults; every synthesis method also takes them
-    as keyword arguments, e.g. ``tts.save("Hello", "a.wav", lang="en-us")``.
+    as keyword arguments, e.g. ``tts.save("Xin chào", "a.wav", lang="vi")``.
 
-    lang:    language, e.g. "vi", "en-us", "ja"
+    lang:    language, e.g. "en-us", "vi", "ja"
     speaker: speaker id from ``voices()``; None picks the first one, and is
              what a call that changes ``lang`` falls back to
     rate:    speed, 0.1 to 10
@@ -66,7 +66,7 @@ class TTS:
 
     def __init__(
         self,
-        lang: str = "vi",
+        lang: str = "en-us",
         speaker: str | None = None,
         rate: float = 1.0,
         pitch: float = 1.0,

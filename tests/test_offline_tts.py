@@ -15,7 +15,7 @@ from offline_tts import SAMPLE_RATE, TTS, TTSError, Voice
 
 @pytest.fixture(scope="module")
 def tts():
-    with TTS() as t:
+    with TTS(lang="vi") as t:
         yield t
 
 
@@ -59,6 +59,11 @@ def test_bad_requests_leave_the_engine_usable(tts, text, options, message):
     with pytest.raises(TTSError, match=message):
         tts.synthesize(text, **options)
     assert tts.synthesize("Xin chào")
+
+
+def test_default_language_is_english(tts):
+    with TTS() as t:
+        assert t.synthesize("Hello") == tts.synthesize("Hello", lang="en-us")
 
 
 def test_unknown_option(tts):
