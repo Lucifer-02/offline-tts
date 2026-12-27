@@ -1,7 +1,7 @@
 [project]
-name = "google-tts"
+name = "offline-tts"
 version = "0.1.0"
-description = "Add your description here"
+description = "Offline text-to-speech on Linux with Google's on-device voices"
 readme = "README.md"
 authors = [
     { name = "Lucifer-02", email = "lucifer.02.nice@gmail.com" }
@@ -9,9 +9,16 @@ authors = [
 requires-python = ">=3.12"
 dependencies = []
 
+[project.optional-dependencies]
+# For machines without a system Node.js
+node = ["nodejs-wheel-binaries>=20"]
+
 [project.scripts]
-google-tts = "google_tts:main"
+offline-tts = "offline_tts.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=8"]

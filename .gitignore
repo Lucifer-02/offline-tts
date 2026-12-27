@@ -1,13 +1,9 @@
-engine/
-engine.prev/
-*.part
-voices/
-*.wav
-
-# Python
 .venv/
 __pycache__/
 *.py[oc]
+.pytest_cache/
+.ruff_cache/
 build/
 dist/
 *.egg-info
+*.wav

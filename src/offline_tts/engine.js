@@ -7,31 +7,33 @@ const path = require('node:path');
 const os = require('node:os');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
-const { once } = require('node:events');
+const readline = require('node:readline');
 const { parseArgs } = require('node:util');
 
-const ROOT = __dirname;
-const ENGINE_DIR = path.join(ROOT, 'engine');
-const VOICE_DIR = path.join(ROOT, 'voices');
-const PREV_ENGINE_DIR = path.join(ROOT, 'engine.prev');
+const DATA_DIR = path.resolve(process.env.OFFLINE_TTS_HOME ||
+  path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'offline-tts'));
+const ENGINE_DIR = path.join(DATA_DIR, 'engine');
+const VOICE_DIR = path.join(DATA_DIR, 'voices');
+const PREV_ENGINE_DIR = path.join(DATA_DIR, 'engine.prev');
 const ENGINE_FILES = ['bindings_main.js', 'bindings_main.wasm', 'manifest.json', 'voices.json'];
 const COMPONENT_ID = 'bjbcblmdcnggnibecjikpoljcgkbgphl'; // Chrome's "WASM TTS Engine"
 const SAMPLE_RATE = 24000;
 
-const USAGE = `Usage: gtts.js [options] [text...]      (reads stdin if no text is given)
+const USAGE = `Usage: offline-tts [options] [text...]   (reads stdin if no text is given)
 
   -l, --lang LANG       language, e.g. vi, en-us, ja        (default: vi)
   -s, --speaker ID      speaker id, see --list              (default: first one)
   -r, --rate N          speed, 0.1-10                       (default: 1)
   -p, --pitch N         pitch, 0-2                          (default: 1)
-  -o, --output FILE     write a WAV file ("-" = raw s16le 24 kHz mono on stdout)
-                        without this option, plays through aplay
+  -o, --output FILE     write a WAV file; by default, or with "-", the WAV goes to
+                        stdout so it can be piped to a player
       --basic           use the lighter vocoder instead of the "Natural" SEANet one
       --list            list languages and speakers
       --install         only download the voice, do not speak
       --update-engine   get the latest engine and installed voices from Google
-  -h, --help`;
+  -h, --help
+
+Engine and voices are stored in ${DATA_DIR} (set OFFLINE_TTS_HOME to change).`;
 
 class UserError extends Error {}
 
@@ -115,7 +117,7 @@ function unzip(buf, names) {
 // Swaps in a complete engine; the replaced one is kept in engine.prev.
 function installEngine(files) {
   const tmp = `${ENGINE_DIR}.${process.pid}.part`;
-  fs.mkdirSync(tmp);
+  fs.mkdirSync(tmp, { recursive: true });
   for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(tmp, name), data);
   if (fs.existsSync(ENGINE_DIR)) {
     fs.rmSync(PREV_ENGINE_DIR, { recursive: true, force: true });
@@ -232,7 +234,7 @@ function buildRequest(text, rate, pitch) {
 // reports instead. Node's own streams write Buffers, so they are unaffected.
 const engineLog = [];
 function captureEngineLog() {
-  if (process.env.GTTS_DEBUG) return;
+  if (process.env.OFFLINE_TTS_DEBUG) return;
   const writeSync = fs.writeSync;
   fs.writeSync = (fd, data, ...rest) => {
     if ((fd !== 1 && fd !== 2) || typeof data !== 'string') return writeSync(fd, data, ...rest);
@@ -331,55 +333,123 @@ function splitLong(chunk) {
   return [...out, chunk];
 }
 
-function* speakAll(engine, chunks, options) {
-  for (const c of chunks) yield* engine.speak(c, options);
+// Keeps one engine alive and switches voices on demand.
+class Session {
+  installed = new Set();
+  constructor() { this.voices = readJson(path.join(ENGINE_DIR, 'voices.json')); }
+
+  // Validates the request and makes sure the voice files are on disk.
+  async prepare({ lang = 'vi', speaker, basic = false }) {
+    const voice = pickVoice(this.voices, lang, basic);
+    const ids = voice.speakers.map(s => s.speaker);
+    if (speaker && !ids.includes(speaker)) {
+      throw new UserError(`${voice.id} has no speaker "${speaker}": ${ids.join(', ')}`);
+    }
+    // SEANet voices only hold the vocoder; the rest comes from the base voice.
+    const needed = [voice];
+    if (voice.dependentVoiceId) needed.unshift(this.voices.find(v => v.id === voice.dependentVoiceId));
+    const files = [];
+    for (const v of needed) files.push([v.fileId, await voiceFile(v)]);
+    return { voice, speaker: speaker || ids[0], files };
+  }
+
+  // Returns an iterable of PCM Buffers.
+  async speak({ text, rate = 1, pitch = 1, ...voiceOptions }) {
+    rate = checkRange('rate', rate, 0.1, 10);
+    pitch = checkRange('pitch', pitch, 0, 2);
+    const { voice, speaker, files } = await this.prepare(voiceOptions);
+    const chunks = splitText(text, voice.id.split('-')[0]);
+    if (!chunks.length) throw new UserError('No text to speak');
+    if (process.env.OFFLINE_TTS_DEBUG) console.error(chunks);
+
+    this.engine ??= await Engine.load();
+    for (const [id, file] of files) {
+      if (this.installed.has(id)) continue;
+      this.engine.install(id, fs.readFileSync(file));
+      this.installed.add(id);
+    }
+    if (this.current !== voice.fileId) {
+      this.current = undefined;
+      this.engine.init(voice.fileId);
+      this.current = voice.fileId;
+    }
+    const engine = this.engine;
+    return (function* () { for (const c of chunks) yield* engine.speak(c, { speaker, rate, pitch }); })();
+  }
+}
+
+function checkRange(name, value, min, max) {
+  const n = Number(value);
+  if (!(n >= min && n <= max)) throw new UserError(`${name} must be between ${min} and ${max}`);
+  return n;
 }
 
 // ---------- output ----------
 
+// Without a length, writes the "unknown" size that players accept on a pipe.
 function wavHeader(bytes) {
   const h = Buffer.alloc(44);
-  h.write('RIFF', 0); h.writeUInt32LE(36 + bytes, 4); h.write('WAVEfmt ', 8);
+  h.write('RIFF', 0); h.writeUInt32LE(bytes === undefined ? 0xffffffff : 36 + bytes, 4); h.write('WAVEfmt ', 8);
   h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
   h.writeUInt32LE(SAMPLE_RATE, 24); h.writeUInt32LE(SAMPLE_RATE * 2, 28);
   h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
-  h.write('data', 36); h.writeUInt32LE(bytes, 40);
+  h.write('data', 36); h.writeUInt32LE(bytes ?? 0xffffffff, 40);
   return h;
 }
 
-async function pipeTo(stream, chunks) {
-  for (const c of chunks) if (!stream.write(c)) await once(stream, 'drain');
-}
+// Waits until the data is handed over, so a slow reader slows us down too.
+const write = data => new Promise(resolve => process.stdout.write(data, () => resolve()));
 
 async function emit(chunks, output) {
-  if (output === '-') {
-    await pipeTo(process.stdout, chunks);
-    await new Promise(r => process.stdout.write('', r));
-  } else if (output) {
+  const toStdout = output === '-';
+  // A file, including "> out.wav", gets a header with the real length.
+  if (!toStdout || fs.fstatSync(1).isFile()) {
     const pcm = Buffer.concat([...chunks]);
-    fs.writeFileSync(output, Buffer.concat([wavHeader(pcm.length), pcm]));
+    const wav = Buffer.concat([wavHeader(pcm.length), pcm]);
+    if (toStdout) return write(wav);
+    fs.writeFileSync(output, wav);
     console.error(`${output}: ${(pcm.length / 2 / SAMPLE_RATE).toFixed(2)} s`);
-  } else {
-    const player = spawn('aplay', ['-q', '-t', 'raw', '-f', 'S16_LE', '-c', '1', '-r', String(SAMPLE_RATE)],
-      { stdio: ['pipe', 'inherit', 'inherit'] });
-    const closed = new Promise((resolve, reject) => {
-      player.on('error', e => reject(new UserError(`Cannot run aplay: ${e.message}`)));
-      player.on('close', code => code ? reject(new UserError(`aplay exited with code ${code}`)) : resolve());
-    });
-    player.stdin.on('error', () => {}); // reported through "close"
-    await Promise.race([closed, pipeTo(player.stdin, chunks)]);
-    player.stdin.end();
-    await closed;
+    return;
+  }
+  let started = false;
+  for (const pcm of chunks) {
+    await write(started ? pcm : Buffer.concat([wavHeader(), pcm]));
+    started = true;
+  }
+}
+
+// ---------- server mode (used by the Python API) ----------
+
+// Reads one JSON request per line on stdin. Answers on stdout with frames:
+// a type byte, a uint32le length, then the payload.
+//   A = PCM audio, J = JSON result, E = end of request, X = error message
+async function serve() {
+  const send = async (type, payload = '') => {
+    const data = Buffer.from(payload);
+    const head = Buffer.alloc(5);
+    head.write(type, 0, 'latin1');
+    head.writeUInt32LE(data.length, 1);
+    await write(Buffer.concat([head, data]));
+  };
+  let session;
+  for await (const line of readline.createInterface({ input: process.stdin })) {
+    try {
+      const { op, ...request } = JSON.parse(line);
+      if (!session) {
+        await ensureEngine();
+        session = new Session();
+      }
+      if (op === 'voices') await send('J', JSON.stringify(session.voices));
+      else for (const pcm of await session.speak(request)) await send('A', pcm);
+      await send('E');
+    } catch (e) {
+      await send('X', e.message);
+      if (!(e instanceof UserError)) throw e; // engine state is unknown: let the client restart us
+    }
   }
 }
 
 // ---------- main ----------
-
-function numberOption(name, value, min, max) {
-  const n = Number(value);
-  if (!(n >= min && n <= max)) throw new UserError(`--${name} must be between ${min} and ${max}`);
-  return n;
-}
 
 async function main() {
   let parsed;
@@ -391,54 +461,44 @@ async function main() {
         speaker: { type: 'string', short: 's' },
         rate: { type: 'string', short: 'r', default: '1' },
         pitch: { type: 'string', short: 'p', default: '1' },
-        output: { type: 'string', short: 'o' },
+        output: { type: 'string', short: 'o', default: '-' },
         basic: { type: 'boolean', default: false },
         list: { type: 'boolean' },
         install: { type: 'boolean' },
         'update-engine': { type: 'boolean' },
+        serve: { type: 'boolean' }, // internal, see serve()
         help: { type: 'boolean', short: 'h' },
       },
     });
   } catch (e) { throw new UserError(`${e.message}\n\n${USAGE}`); }
   const { values: opt, positionals } = parsed;
   if (opt.help) return console.log(USAGE);
-  const rate = numberOption('rate', opt.rate, 0.1, 10);
-  const pitch = numberOption('pitch', opt.pitch, 0, 2);
+  if (opt.serve) return serve();
 
   if (opt['update-engine']) await updateEngine();
   else await ensureEngine();
-  const voices = readJson(path.join(ENGINE_DIR, 'voices.json'));
+  if (opt['update-engine'] && !positionals.length && !opt.install && !opt.list) return;
+
+  const session = new Session();
   if (opt.list) {
-    for (const v of voices) {
+    for (const v of session.voices) {
       console.log(`${v.id.padEnd(26)}${v.speakers.map(s => `${s.speaker}(${s.gender[0]})`).join(' ')}`);
     }
     return;
   }
-  if (opt['update-engine'] && !positionals.length && !opt.install) return;
-
-  const voice = pickVoice(voices, opt.lang, opt.basic);
-  const speaker = opt.speaker || voice.speakers[0].speaker;
-  if (!voice.speakers.some(s => s.speaker === speaker)) {
-    throw new UserError(`${voice.id} has no speaker "${speaker}": ${voice.speakers.map(s => s.speaker).join(', ')}`);
-  }
-  // SEANet voices only hold the vocoder; the rest comes from the base voice.
-  const needed = [voice];
-  if (voice.dependentVoiceId) needed.unshift(voices.find(v => v.id === voice.dependentVoiceId));
-  const files = [];
-  for (const v of needed) files.push([v.fileId, await voiceFile(v)]);
-  if (opt.install) return;
-
+  if (opt.install) return void await session.prepare(opt);
   if (!positionals.length && process.stdin.isTTY) throw new UserError(USAGE);
-  const text = (positionals.length ? positionals.join(' ') : fs.readFileSync(0, 'utf8')).trim();
-  const chunks = splitText(text, voice.id.split('-')[0]);
-  if (!chunks.length) throw new UserError('No text to speak');
-  if (process.env.GTTS_DEBUG) console.error(chunks);
-
-  const engine = await Engine.load();
-  for (const [id, file] of files) engine.install(id, fs.readFileSync(file));
-  engine.init(voice.fileId);
-  await emit(speakAll(engine, chunks, { speaker, rate, pitch }), opt.output);
+  if (opt.output === '-' && process.stdout.isTTY) {
+    throw new UserError('Refusing to write audio to the terminal: use -o FILE, or pipe it to a player');
+  }
+  const text = positionals.length ? positionals.join(' ') : fs.readFileSync(0, 'utf8');
+  await emit(await session.speak({ ...opt, text }), opt.output);
 }
+
+process.stdout.on('error', e => {
+  if (e.code === 'EPIPE') process.exit(0); // the reader stopped listening
+  throw e;
+});
 
 main().then(() => process.exit(0), e => {
   if (e instanceof UserError) console.error(e.message);
